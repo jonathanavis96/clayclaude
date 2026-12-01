@@ -167,9 +167,18 @@ describe('UsagePoller: meter-log provider', () => {
     expect((await run({ ...r, idle: true }, T0)).p.usage()[0].stale).toBe(false);
   });
 
-  it('a capped week no longer holds a meter-log reading on its own', async () => {
-    const r = { ts: iso(T0 - 20 * MIN), ...reading(30, iso(T0 + 60 * MIN), 100, iso(T0 + 86_400_000)) };
-    expect((await run({ ...r, idle: true }, T0)).p.usage()[0]).toMatchObject({ weekly: 100, stale: true });
+  it('a capped week holds a meter-log reading at 100% until its weekly reset, in use or idle', async () => {
+    // Seen 2026-12-01: once the week runs out the reading is the answer until the reset; "stale" there only alarms.
+    const r = { ts: iso(T0 - 20 * 60 * MIN), ...reading(30, iso(T0 + 60 * MIN), 100, iso(T0 + 86_400_000)) };
+    expect((await run({ ...r, idle: true }, T0)).p.usage()[0]).toMatchObject({ weekly: 100, stale: false });
+    expect((await run({ ...r, idle: false }, T0)).p.usage()[0]).toMatchObject({ weekly: 100, stale: false });
+    const weeklyOnly = { ts: iso(T0 - 20 * 60 * MIN), five_hour: null, seven_day: { utilization: 100, resets_at: iso(T0 + 86_400_000) } };
+    expect((await run({ ...weeklyOnly, idle: false }, T0)).p.usage()[0]).toMatchObject({ weekly: 100, stale: false });
+  });
+
+  it('a capped meter-log reading past its weekly reset is stale, not held at 100%', async () => {
+    const r = { ts: iso(T0 - 20 * 60 * MIN), ...reading(30, iso(T0 - 120 * MIN), 100, iso(T0 - 60 * MIN)) };
+    expect((await run({ ...r, idle: false }, T0)).p.usage()[0]).toMatchObject({ weekly: 0, stale: true });
   });
 
   it('a dead meter on an account still in use is stale, not a fresh 0% until the weekly reset', async () => {

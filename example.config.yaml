@@ -108,6 +108,11 @@ tablet:
   dimAfterMinutes: 30
   dimPercent: 10            # the dimmed brightness, % of full
   sleepAfterMinutes: 70
+  # WSL with a Windows adb.exe only. The daemon runs a small forwarder in Windows Node, so the tablet keeps working when
+  # WSL's localhost forwarding (wslrelay.exe) dies. Without Windows Node it relies on that forwarding, as before.
+  windowsBridge: true       # false: rely on WSL localhost forwarding
+  windowsBridgePort: 8423   # the Windows 127.0.0.1 port the forwarder listens on
+  windowsNode: "/mnt/c/Program Files/nodejs/node.exe"
 
 # Windows only: the AutoHotkey v2 hotkey that hands your PC keyboard and mouse to the tablet.
 # AutoHotkey syntax: # is Win, + is Shift, ^ is Ctrl, ! is Alt. Setup asks for the hotkey, writes it into the

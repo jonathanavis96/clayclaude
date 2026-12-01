@@ -14,6 +14,7 @@ import { startServer } from './server.js';
 import { FocusBus } from './focus-bus.js';
 import { AdbReverse } from './adb.js';
 import { InteropPicker } from './wsl-interop.js';
+import { bridgeFor } from './wsl-bridge.js';
 import { daemonAdb } from './adbpick.js';
 import { KioskLauncher, createKioskRoute, hostCurl, kioskWants } from './kiosk.js';
 import { TabletSleep, createScreenRoute } from './tablet-sleep.js';
@@ -102,7 +103,10 @@ const srv = await startServer({ cfg, collector, usage, webRoot, handlers, names,
 kiosk = cfg.tablet.kiosk ? new KioskLauncher({ adbBin: cfg.tablet.adb, port: srv.port, chromePackage: cfg.tablet.chromePackage }) : undefined;
 const adbCheck = daemonAdb(cfg.tablet.adb);   // one adb server only: the daemon runs its configured adb and never another
 const interop = hostCurl(cfg.tablet.adb) ? new InteropPicker() : undefined;   // hostCurl: a Windows adb under WSL
+// The tablet's path that does not need wslrelay (wsl-bridge.ts); the reverse uses it while it is up.
+const bridge = bridgeFor({ windowsAdb: !!interop, enabled: cfg.tablet.windowsBridge, nodeExe: cfg.tablet.windowsNode, port: srv.port, winPort: cfg.tablet.windowsBridgePort });
 const adb = new AdbReverse(cfg.tablet.adb, srv.port, {
+  hostPort: () => (bridge?.up ? cfg.tablet.windowsBridgePort : srv.port),
   other: adbCheck.other,
   onAdbFailed: () => interop?.next(),
   onAdbWorks: () => interop?.reset(),
@@ -114,7 +118,7 @@ const adb = new AdbReverse(cfg.tablet.adb, srv.port, {
   },
 });
 cloud.on('update', () => collector.notify());
-usage.start(); cloud.start(); collector.start(); adb.start(); sleeper.start();
+usage.start(); cloud.start(); collector.start(); bridge?.start(); adb.start(); sleeper.start();
 void adbCheck.clash().then((w) => { if (w) console.warn(w); });
 console.log(`clayclaude on http://127.0.0.1:${srv.port}`);
 const build = buildReport(webRoot, fileURLToPath(new URL('../', import.meta.url)));
@@ -122,5 +126,5 @@ console.log(build.line);
 if (build.warning) console.warn(`clayclaude: warning: ${build.warning}`);
 if (cfg.lan.enabled) console.log(`LAN access on for: ${cfg.lan.hosts.join(', ')} (token required)`);
 // killChildren: an ssh still waiting on a hung host would otherwise outlive the daemon.
-const shutdown = async () => { await sleeper.stop(); adb.stop(); collector.stop(); cloud.stop(); usage.stop(); killChildren(); await clayRoutes.close(); await srv.close(); process.exit(0); };
+const shutdown = async () => { await sleeper.stop(); adb.stop(); bridge?.stop(); collector.stop(); cloud.stop(); usage.stop(); killChildren(); await clayRoutes.close(); await srv.close(); process.exit(0); };
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown); process.on('SIGHUP', shutdown); // HUP: the terminal or tmux pane it ran in closed

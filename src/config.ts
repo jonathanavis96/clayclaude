@@ -92,6 +92,10 @@ export const ConfigSchema = z.object({
     dimAfterMinutes: z.number().int().min(0).max(1440).default(30),
     dimPercent: z.number().int().min(1).max(100).default(10),
     sleepAfterMinutes: z.number().int().min(0).max(1440).default(70),
+    // WSL with a Windows adb.exe: carry the tablet's traffic through a node.exe the daemon runs, not wslrelay (wsl-bridge.ts).
+    windowsBridge: z.boolean().default(true),
+    windowsBridgePort: z.number().int().min(1024).max(65535).default(8423),
+    windowsNode: z.string().default('/mnt/c/Program Files/nodejs/node.exe'),
   }).default({}),
   hotkey: z.string().regex(/^[#!^+<>*~$]*([A-Za-z0-9]|F\d{1,2})$/).default('#+t'),
   hotkeyScript: z.string().optional(),

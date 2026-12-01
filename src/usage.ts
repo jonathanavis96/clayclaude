@@ -150,7 +150,8 @@ export class UsagePoller extends EventEmitter {
    * has lapsed or the week is capped (no call is made then). A meter-log reading is held only when its five-hour
    * window has lapsed and the host reports no claude run on the account since that reset (`idle`: a live meter takes
    * no new reading then), and only until the reading's own weekly reset; an account in use with an old reading means
-   * the meter has stopped, so it goes stale. The host re-checks `idle` on every poll.
+   * the meter has stopped, so it goes stale. A capped week (100%, reset ahead) is held too, in use or idle: nothing
+   * can change it before the reset, so it shows 100% rather than stale. The host re-checks `idle` on every poll.
    */
   private reading(a: AccountConfig, r: Reading, id?: Who, idle = false) {
     const now = this.now();
@@ -160,7 +161,7 @@ export class UsagePoller extends EventEmitter {
     this.set(a, five, week, id);
     this.state.set(a.id, { ...this.state.get(a.id)!, updatedAt: Number.isFinite(r.ts) ? r.ts : null });
     const held = a.usage.provider === 'meter-log'
-      ? idle && at(window(r.five)) <= now && at(window(r.week)) > now
+      ? (idle && at(window(r.five)) <= now && at(window(r.week)) > now) || capped(r, now)
       : (!!five && !five.resets_at) || capped(r, now); // no five-hour window at all (weekly-only) has none to lapse
     this.staleAfter.set(a.id, held ? Infinity : READING_STALE_MS);
   }

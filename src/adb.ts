@@ -20,7 +20,9 @@ export class AdbReverse {
   /** adb ran but failed or hung: try another route to it (under WSL, another interop socket). Returns the route, if it moved. */
   private onAdbFailed?: () => string | undefined;
   private onAdbWorks?: () => void;
-  constructor(private adbBin: string, private port: number, opts: { run?: (args: string[]) => Promise<string>; intervalMs?: number; log?: (msg: string) => void; onConnect?: (serial: string) => void; other?: OtherAdb; now?: () => number; onAdbFailed?: () => string | undefined; onAdbWorks?: () => void } = {}) {
+  /** The port on the adb host the reverse leads to; the tablet's end is always `port`. Under WSL, the bridge's port while it is up. */
+  private hostPort: () => number;
+  constructor(private adbBin: string, private port: number, opts: { run?: (args: string[]) => Promise<string>; intervalMs?: number; log?: (msg: string) => void; onConnect?: (serial: string) => void; other?: OtherAdb; now?: () => number; onAdbFailed?: () => string | undefined; onAdbWorks?: () => void; hostPort?: () => number } = {}) {
     this.run = opts.run ?? ((args) => new Promise((res, rej) => execFile(this.adbBin, args, { timeout: 5000 }, (e, out) => (e ? rej(e) : res(out)))));
     this.intervalMs = opts.intervalMs ?? 3000;
     this.log = opts.log ?? ((m) => console.log(m));
@@ -29,6 +31,7 @@ export class AdbReverse {
     this.now = opts.now ?? Date.now;
     this.onAdbFailed = opts.onAdbFailed;
     this.onAdbWorks = opts.onAdbWorks;
+    this.hostPort = opts.hostPort ?? (() => port);
   }
   private intervalMs: number;
 
@@ -67,18 +70,19 @@ export class AdbReverse {
       if (!serials.length) { this.connected.clear(); await this.noDevice(); return 'no-device'; }
       this.noDeviceSince = undefined; this.otherAsked = false;
       const spec = `tcp:${this.port}`;
+      const host = `tcp:${this.hostPort()}`;
       // `reverse --list` lines read "<transport> <remote> <local>"; match both ends exactly, so tcp:742 never matches tcp:7420.
-      const has = (list: string) => list.split(/\r?\n/).some((l) => { const t = l.trim().split(/\s+/); return t.at(-2) === spec && t.at(-1) === spec; });
+      const has = (list: string) => list.split(/\r?\n/).some((l) => { const t = l.trim().split(/\s+/); return t.at(-2) === spec && t.at(-1) === host; });
       let applied = false;
       const ok: string[] = [];
       const reapplied = new Set<string>();
       for (const s of serials) {
         try { // one device failing must not stop the others
           if (!has(await this.run(['-s', s, 'reverse', '--list']))) {
-            await this.run(['-s', s, 'reverse', spec, spec]);
+            await this.run(['-s', s, 'reverse', spec, host]);   // replaces a reverse of spec to another host port
             applied = true;
             reapplied.add(s);
-            this.log(`clayclaude: adb reverse ${spec} applied on ${s}`);
+            this.log(`clayclaude: adb reverse ${spec}${host === spec ? '' : ` -> ${host}`} applied on ${s}`);
           }
           ok.push(s);
         } catch { /* try the next device */ }
