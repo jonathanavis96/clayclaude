@@ -14,6 +14,14 @@ All notable changes to clayclaude are listed here. The format follows
 
 ### Fixed
 
+- **Under WSL the tablet showed "Disconnected" whenever WSL's localhost
+  forwarding (`wslrelay.exe`) died**, though the cable, adb and the daemon were
+  fine, and only a WSL restart fixed it. The daemon now carries the tablet's
+  traffic itself through a small forwarder in Windows Node (Windows
+  `127.0.0.1:8423` to the WSL address), watches it and restarts it, and points
+  `adb reverse` at it while it is up. Without Windows Node, or with
+  `tablet.windowsBridge: false`, nothing changes.
+
 - **One dropped connection to a host marked all its meters stale at once.** The
   last value now stays until the host has been out of reach for five minutes
   (or the value is too old). An answered failure (an expired token, a 401) is

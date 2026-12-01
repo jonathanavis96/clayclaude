@@ -269,3 +269,32 @@ describe('AdbReverse when adb hangs (a dead WSL interop socket)', () => {
     expect(logs.filter((l) => l.includes('/run/WSL/300_interop'))).toHaveLength(1);
   });
 });
+
+describe('AdbReverse host port (the WSL bridge)', () => {
+  /** A device whose reverse list reports what was last applied. */
+  function hostAdb() {
+    const st = { current: '', calls: [] as string[] };
+    const run = async (all: string[]) => {
+      st.calls.push(all.join(' '));
+      if (all[0] === 'devices') return 'List of devices attached\nTAB1\tdevice\n';
+      if (all[2] === 'reverse' && all[3] === '--list') return st.current ? `UsbFfs ${st.current}\n` : '';
+      if (all[2] === 'reverse') st.current = `${all[3]} ${all[4]}`;
+      return '';
+    };
+    return { st, run };
+  }
+  it('leads the reverse to the host port it is given, and moves it when that changes', async () => {
+    const { st, run } = hostAdb();
+    let up = false;
+    const a = new AdbReverse('adb.exe', 8420, { run, hostPort: () => (up ? 8423 : 8420) });
+    expect(await a.tick()).toBe('applied');
+    expect(st.current).toBe('tcp:8420 tcp:8420');
+    up = true;                                        // the bridge came up
+    expect(await a.tick()).toBe('applied');
+    expect(st.current).toBe('tcp:8420 tcp:8423');
+    expect(await a.tick()).toBe('present');
+    up = false;                                       // the bridge went down: back to WSL localhost forwarding
+    expect(await a.tick()).toBe('applied');
+    expect(st.current).toBe('tcp:8420 tcp:8420');
+  });
+});
