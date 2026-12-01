@@ -17,7 +17,7 @@
  * than wslrelay did (whatever runs on Windows), and under mirrored or bridged networking, where the gateway is the
  * LAN's router, traffic through the router still cannot pass.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import net from 'node:net';
@@ -205,10 +205,28 @@ export class WslBridge {
   stop() { this.stopped = true; clearInterval(this.timer); this.timer = undefined; this.killChild(); this.closeRelay(); }
 }
 
-/** The bridge for this daemon, or undefined when it does not apply (not a Windows adb under WSL, turned off, or no node.exe). */
+/** WSL's networking mode from `wslinfo --networking-mode` ("nat", "mirrored", ...), or undefined when that cannot be read. */
+export function networkingMode(run: () => string = () => execFileSync('wslinfo', ['--networking-mode'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })): string | undefined {
+  try {
+    const mode = run().trim().toLowerCase();
+    return mode || undefined;
+  } catch { return undefined; }
+}
+
+/**
+ * The bridge for this daemon, or undefined when it does not apply: not a Windows adb under WSL, turned off, no node.exe,
+ * or WSL networking other than NAT. The relay admits only the default gateway, which is the Windows host under NAT
+ * alone; mirrored networking routes via the LAN router (and forwards localhost both ways itself, so needs no bridge).
+ * No wslinfo means a WSL from before mirrored networking, when NAT was the only mode.
+ */
 export function bridgeFor(o: { windowsAdb: boolean; enabled: boolean; nodeExe: string; port: number; winPort: number; log?: (m: string) => void },
-  exists: (p: string) => boolean = existsSync): WslBridge | undefined {
+  exists: (p: string) => boolean = existsSync, mode: () => string | undefined = networkingMode): WslBridge | undefined {
   if (!o.windowsAdb || !o.enabled) return undefined;
+  const m = mode();
+  if (m && m !== 'nat') {
+    (o.log ?? console.log)(`clayclaude: WSL bridge off: WSL networking is ${m}, not NAT, so the tablet uses localhost forwarding`);
+    return undefined;
+  }
   if (!exists(o.nodeExe)) {
     (o.log ?? console.log)(`clayclaude: WSL bridge off: no ${o.nodeExe}, so the tablet relies on WSL localhost forwarding (install Node on Windows, or set tablet.windowsNode)`);
     return undefined;

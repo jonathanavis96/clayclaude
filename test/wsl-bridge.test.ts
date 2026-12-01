@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
 import { EventEmitter } from 'node:events';
-import { FORWARDER, WslBridge, bridgeFor, defaultRoute, startRelay, wslAddr } from '../src/wsl-bridge.js';
+import { FORWARDER, WslBridge, bridgeFor, defaultRoute, networkingMode, startRelay, wslAddr } from '../src/wsl-bridge.js';
 
 /** /proc/net/route from WSL (NAT), 2026-11-30: default via 172.17.80.1 on eth0. */
 const ROUTE = 'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n'
@@ -183,5 +183,27 @@ describe('bridgeFor', () => {
     expect(bridgeFor({ ...base, windowsAdb: false }, () => true)).toBeUndefined();
     expect(bridgeFor({ ...base, enabled: false }, () => true)).toBeUndefined();
     expect(bridgeFor(base, () => false)).toBeUndefined();
+  });
+
+  it('applies only under NAT networking: mirrored or bridged has no gateway that is the Windows host', () => {
+    // Mirrored: the default gateway is the LAN router, so the relay would refuse the Windows forwarder while the bridge
+    // reported itself up and the reverse moved off a localhost path that works (mirrored forwards localhost itself).
+    const logs: string[] = [];
+    const o = { ...base, log: (m: string) => logs.push(m) };
+    expect(bridgeFor(o, () => true, () => 'nat')).toBeInstanceOf(WslBridge);
+    expect(bridgeFor(o, () => true, () => 'mirrored')).toBeUndefined();
+    expect(bridgeFor(o, () => true, () => 'bridged')).toBeUndefined();
+    expect(logs.join('\n')).toMatch(/WSL bridge off: WSL networking is mirrored/);
+    // No wslinfo (WSL from before mirrored networking existed): NAT was the only mode.
+    expect(bridgeFor(o, () => true, () => undefined)).toBeInstanceOf(WslBridge);
+  });
+});
+
+describe('networkingMode', () => {
+  it('reads wslinfo, lower-cased; undefined when wslinfo is missing or fails', () => {
+    expect(networkingMode(() => 'NAT\n')).toBe('nat');
+    expect(networkingMode(() => 'mirrored\n')).toBe('mirrored');
+    expect(networkingMode(() => { throw new Error('ENOENT'); })).toBeUndefined();
+    expect(networkingMode(() => '')).toBeUndefined();
   });
 });
